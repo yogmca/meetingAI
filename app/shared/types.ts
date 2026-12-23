@@ -85,22 +85,22 @@ export const AUTO_ANSWER_LABELS: Record<AutoAnswerMode, string> = {
 
 export type AnswerLength = "short" | "medium" | "auto"
 
-/** How every answer is laid out, whatever the prompt: readable at a glance while speaking. */
+/** How every answer is laid out: detailed answer with examples, readable while speaking. */
 export const ANSWER_FORMAT =
-  "Lay out every answer to be read at a glance while speaking: first the answer itself as one bold sentence, then 2 to 4 catch points as bullets the user can expand on out loud, each a fragment of 3 to 8 words, not a sentence. No headings."
+  "Lay out every answer with details and examples: first give the direct answer, then explain with context and concrete examples. For code questions, give complete code with comments. For technical questions, explain the concept then give a worked example. Spoken language with contractions. No headings."
 
 export const ANSWER_LENGTHS: Record<AnswerLength, { label: string; instruction: string }> = {
   short: {
     label: "Short",
-    instruction: "Stop after the catch points."
+    instruction: "Give a direct answer with one key example."
   },
   medium: {
     label: "Medium",
-    instruction: "After the catch points, add one short paragraph with the key details."
+    instruction: "Give a detailed answer with context, key details, and concrete examples."
   },
   auto: {
     label: "Automatic",
-    instruction: "Usually stop after the catch points; add code or a few steps after them only when the question needs it."
+    instruction: "Give a detailed answer with examples, context, and complete code when needed. Explain concepts thoroughly."
   }
 }
 
