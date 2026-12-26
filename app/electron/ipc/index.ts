@@ -118,7 +118,7 @@ export function registerIpc(deps: IpcDeps): void {
   })
   handle("chat:answer-last", () => chat.answerLast())
   handle("chat:clear", () => chat.clear())
-  handle("chat:screenshot", (_e, prompt) => chat.screenshot(prompt))
+  handle("chat:screenshot", (_e, input) => chat.screenshot(input?.prompt, input?.mode))
 
   // Suggestions rail
   handle("suggestions:state", () => suggestions.state())

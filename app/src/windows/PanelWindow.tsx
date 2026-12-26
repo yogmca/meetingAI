@@ -299,6 +299,7 @@ function Answers({ listening, handsFree, autoAllowed, plan }: { listening: boole
   const [busy, setBusy] = useState(false)
   const [input, setInput] = useState("")
   const [heard, setHeard] = useState<string | null>(null)
+  const [codeFixMode, setCodeFixMode] = useState(false)
   const listRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
 
@@ -375,9 +376,12 @@ function Answers({ listening, handsFree, autoAllowed, plan }: { listening: boole
           send(input)
         }}
       >
-        <Button type="button" variant="ghost" size="icon-sm" title={t("Analyze my screen")} disabled={busy} onClick={() => void api.invoke("chat:screenshot").catch(() => {})}>
-          <Camera className="h-3.5 w-3.5" />
-        </Button>
+        <div className="flex items-center gap-1">
+          <Button type="button" variant="ghost" size="icon-sm" title={t("Analyze my screen")} disabled={busy} onClick={() => void api.invoke("chat:screenshot", { mode: codeFixMode ? "code-fix" : "general" }).catch(() => {})}>
+            <Camera className="h-3.5 w-3.5" />
+          </Button>
+          <Toggle size="sm" checked={codeFixMode} onChange={setCodeFixMode} label={t("Fix code")} className="text-[10px]" />
+        </div>
         <input
           ref={inputRef}
           value={input}

@@ -66,7 +66,7 @@ export interface InvokeMap {
   /** Answer the last thing heard in the meeting right now, whatever the hands-free setting. */
   "chat:answer-last": () => boolean
   "chat:clear": () => void
-  "chat:screenshot": (prompt?: string) => ScreenshotResult
+  "chat:screenshot": (input?: { prompt?: string; mode?: "general" | "code-fix" }) => ScreenshotResult
 
   "suggestions:state": () => SuggestionsState
   /** Regenerate the suggestions from the conversation now. */

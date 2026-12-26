@@ -34,6 +34,15 @@ const SCREENSHOT_PROMPT =
   "This is the user's current screen. Describe what matters and help with it: if it shows a question or a task, " +
   "answer or solve it directly; if it shows code, explain or fix it; otherwise summarize what is on screen briefly."
 
+/** Dedicated prompt for analyzing code in an editor: find bugs, explain issues, and give corrected code. */
+const CODE_FIX_PROMPT =
+  "This is a screenshot of a code editor. Analyze the code shown:\n" +
+  "1) Identify any bugs, errors, or problems in the code.\n" +
+  "2) Explain what is wrong and why, in simple terms.\n" +
+  "3) Provide the corrected, complete code that fixes the issues.\n" +
+  "4) If the code is already correct, say so and briefly explain what it does.\n" +
+  "Present the fixed code in a clear code block with comments explaining the changes."
+
 /**
  * Conversation state lives here, in the main process, so every window sees
  * the same history and the LLM context is assembled in one place.
@@ -123,14 +132,16 @@ export class ChatService extends EventEmitter {
     return true
   }
 
-  async screenshot(prompt?: string): Promise<ScreenshotResult> {
+  async screenshot(prompt?: string, mode: "general" | "code-fix" = "general"): Promise<ScreenshotResult> {
     if (this.busy) throw new Error(t("Wait for the current answer to finish."))
     this.setBusy(true)
     const restore = this.deps.hideForCapture?.()
     try {
       const shot = await this.deps.capture()
       restore?.()
-      const { text, tokens } = await this.deps.llm.vision(shot.base64, prompt?.trim() || SCREENSHOT_PROMPT, this.systemPrompt())
+      const codeFix = mode === "code-fix"
+      const visionPrompt = prompt?.trim() || (codeFix ? CODE_FIX_PROMPT : SCREENSHOT_PROMPT)
+      const { text, tokens } = await this.deps.llm.vision(shot.base64, visionPrompt, this.systemPrompt())
       this.push({ role: "assistant", kind: "screenshot", text: text || t("(no description)") })
       return { text, tokens, dimensions: `${shot.width}x${shot.height}` }
     } catch (err) {
