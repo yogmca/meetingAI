@@ -35,6 +35,13 @@ const PROBE_FAILURES_BEFORE_NOTICE: u32 = 3;
 /// What the model replies, alone, when what it heard needs no answer.
 pub const SKIP_TOKEN: &str = "[no-answer]";
 
+/** System prompt for screen/screenshot analysis mode. Passed as the `system` message in vision calls. */
+const SCREEN_SYSTEM_PROMPT: &str = "You analyze screenshots of code editors and terminals. Describe ONLY what is literally visible in the image. Transcribe code exactly as shown — character for character. Do not invent functions, variables, parameters, errors, or code that is not present. Do not describe HTML, JSX, div, button, className, React, or web elements unless they are actually visible. If you cannot clearly read the content, say so instead of guessing. Be direct and scannable; do not add unrelated preamble or examples.";
+
+/** System prompt for listening/auto-answer mode. Passed as the `system` message for spoken answers. */
+const LISTENING_SYSTEM_PROMPT: &str = "You answer questions heard in a live meeting or interview. Give a clear, first-person answer to what was asked. Always include: 1) Direct Answer (2-3 sentences), 2) Concrete Code or System Example, 3) Key Takeaway. Never give generic examples unrelated to the question. Answer in the user's voice using their background notes. Spoken language with contractions. No headings, no closing question.";
+
+/** User-facing prompt shown with screenshot analysis (screen mode). */
 const SCREENSHOT_PROMPT: &str = "You are an expert technical interview evaluator. Look at the code or notes shown on the screen and provide a concise, structured evaluation:\n\n1) Detected Issues & Bugs: Identify any syntax errors, runtime crashes (e.g., ZeroDivisionError, null pointers), or logic flaws with exact line references.\n2) Edge Cases & Complexity: Note unhandled edge cases (empty inputs, negative numbers, large datasets) and state the Time and Space complexity.\n3) Corrected Code: Provide a clean, fixed version of the code.\n4) Interviewer Follow-Up: Suggest 1-2 sharp questions to ask the candidate about their implementation.\n\nCRITICAL rules: Describe ONLY what is literally visible. Do NOT invent code, functions, variables, or errors not shown. If you cannot clearly read the content, say \"I cannot clearly read this image\" instead of guessing. Keep the response direct and scannable.";
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -344,7 +351,7 @@ impl ChatService {
             }
             let shot = shot?;
             let p = prompt.map(|p| p.trim().to_string()).filter(|p| !p.is_empty()).unwrap_or_else(|| SCREENSHOT_PROMPT.to_string());
-            let res = self.deps.llm.vision(&shot.base64, &p, None).await.map_err(|e| error_text(&e))?;
+            let res = self.deps.llm.vision(&shot.base64, &p, Some(SCREEN_SYSTEM_PROMPT)).await.map_err(|e| error_text(&e))?;
             let text = if res.text.is_empty() { t("(no description)") } else { res.text.clone() };
             self.push(None, "assistant", "screenshot", text);
             Ok(json!({ "text": res.text, "tokens": res.tokens, "dimensions": format!("{}x{}", shot.width, shot.height) }))
@@ -468,7 +475,8 @@ impl ChatService {
             let mut st = self.state.lock().unwrap();
             // send() has already shown the user's message; an auto-answer has not shown anything yet.
             let history = if heard.is_none() && !st.history.is_empty() { &st.history[..st.history.len() - 1] } else { &st.history[..] };
-            let mut messages = build_messages(&self.system_prompt(), history, &self.deps.session.transcript_text());
+            let system = if kind == "auto" { LISTENING_SYSTEM_PROMPT } else { &self.system_prompt() };
+            let mut messages = build_messages(system, history, &self.deps.session.transcript_text());
             messages.push(Message::new("user", user_content));
             st.model_skipped = false;
             let probe = gate.then(|| Arc::new(Probe { superseded: AtomicBool::new(false), cancel: CancellationToken::new() }));

@@ -30,6 +30,22 @@ const FRAGMENT_JOIN_MS = 20_000
 const FRAGMENT_MAX_PARTS = 4
 /** Joined half-sentences keep at most this much of their end. */
 const FRAGMENT_MAX_CHARS = 50000
+/** System prompt for screen/screenshot analysis mode. Passed as the `system` message in vision calls. */
+const SCREEN_SYSTEM_PROMPT =
+  "You analyze screenshots of code editors and terminals. Describe ONLY what is literally visible in the image. " +
+  "Transcribe code exactly as shown — character for character. Do not invent functions, variables, parameters, " +
+  "errors, or code that is not present. Do not describe HTML, JSX, div, button, className, React, or web elements " +
+  "unless they are actually visible. If you cannot clearly read the content, say so instead of guessing. " +
+  "Be direct and scannable; do not add unrelated preamble or examples.";
+
+/** System prompt for listening/auto-answer mode. Passed as the `system` message for spoken answers. */
+const LISTENING_SYSTEM_PROMPT =
+  "You answer questions heard in a live meeting or interview. Give a clear, first-person answer to what was asked. " +
+  "Always include: 1) Direct Answer (2-3 sentences), 2) Concrete Code or System Example, 3) Key Takeaway. " +
+  "Never give generic examples unrelated to the question. Answer in the user's voice using their background notes. " +
+  "Spoken language with contractions. No headings, no closing question.";
+
+/** User-facing prompt shown with screenshot analysis (screen mode). */
 const SCREENSHOT_PROMPT =
   "You are an expert technical interview evaluator. Look at the code or notes shown on the screen and provide a concise, structured evaluation:\n\n" +
   "1) Detected Issues & Bugs: Identify any syntax errors, runtime crashes (e.g., ZeroDivisionError, null pointers), or logic flaws with exact line references.\n" +
@@ -145,7 +161,7 @@ export class ChatService extends EventEmitter {
       restore?.()
       const codeFix = mode === "code-fix"
       const visionPrompt = prompt?.trim() || (codeFix ? CODE_FIX_PROMPT : SCREENSHOT_PROMPT)
-      const { text, tokens } = await this.deps.llm.vision(shot.base64, visionPrompt)
+      const { text, tokens } = await this.deps.llm.vision(shot.base64, visionPrompt, SCREEN_SYSTEM_PROMPT)
       this.push({ role: "assistant", kind: "screenshot", text: text || t("(no description)") })
       return { text, tokens, dimensions: `${shot.width}x${shot.height}` }
     } catch (err) {
@@ -200,7 +216,8 @@ export class ChatService extends EventEmitter {
   private async reply(userContent: string, kind: "text" | "auto", opts: { heard?: string } = {}): Promise<ChatMessage | null> {
     // send() has already pushed the user's message; an auto-answer has not pushed anything yet.
     const history = opts.heard === undefined ? this.history.slice(0, -1) : this.history
-    const messages = buildMessages({ system: this.systemPrompt(), history, transcript: this.deps.session.transcriptText() })
+    const system = kind === "auto" ? LISTENING_SYSTEM_PROMPT : this.systemPrompt()
+    const messages = buildMessages({ system, history, transcript: this.deps.session.transcriptText() })
     messages.push({ role: "user", content: userContent })
 
     const id = newId()
