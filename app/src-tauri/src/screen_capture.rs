@@ -5,10 +5,10 @@ use crate::i18n::t;
 use base64::Engine;
 use xcap::image::{codecs::jpeg::JpegEncoder, imageops::FilterType, DynamicImage};
 
-const MAX_WIDTH: u32 = 1280;
-const MAX_HEIGHT: u32 = 800;
-const JPEG_QUALITY: u8 = 70;
-const MAX_BYTES: usize = 350 * 1024;
+const MAX_WIDTH: u32 = 1600;
+const MAX_HEIGHT: u32 = 1000;
+const JPEG_QUALITY: u8 = 80;
+const MAX_BYTES: usize = 500 * 1024;
 
 pub fn capture_screen() -> Result<Capture, String> {
     let monitors = xcap::Monitor::all().map_err(|e| e.to_string())?;

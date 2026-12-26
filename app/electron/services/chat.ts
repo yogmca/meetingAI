@@ -31,17 +31,21 @@ const FRAGMENT_MAX_PARTS = 4
 /** Joined half-sentences keep at most this much of their end. */
 const FRAGMENT_MAX_CHARS = 50000
 const SCREENSHOT_PROMPT =
-  "This is the user's current screen. Describe what matters and help with it: if it shows a question or a task, " +
-  "answer or solve it directly; if it shows code, explain or fix it; otherwise summarize what is on screen briefly."
+  "You are an expert technical interview evaluator. Look at the code or notes shown on the screen and provide a concise, structured evaluation:\n\n" +
+  "1) Detected Issues & Bugs: Identify any syntax errors, runtime crashes (e.g., ZeroDivisionError, null pointers), or logic flaws with exact line references.\n" +
+  "2) Edge Cases & Complexity: Note unhandled edge cases (empty inputs, negative numbers, large datasets) and state the Time and Space complexity.\n" +
+  "3) Corrected Code: Provide a clean, fixed version of the code.\n" +
+  "4) Interviewer Follow-Up: Suggest 1-2 sharp questions to ask the candidate about their implementation.\n\n" +
+  "CRITICAL rules: Describe ONLY what is literally visible. Do NOT invent code, functions, variables, or errors not shown. If you cannot clearly read the content, say \"I cannot clearly read this image\" instead of guessing. Keep the response direct and scannable."
 
 /** Dedicated prompt for analyzing code in an editor: find bugs, explain issues, and give corrected code. */
 const CODE_FIX_PROMPT =
-  "This is a screenshot of a code editor. Analyze the code shown:\n" +
-  "1) Identify any bugs, errors, or problems in the code.\n" +
-  "2) Explain what is wrong and why, in simple terms.\n" +
-  "3) Provide the corrected, complete code that fixes the issues.\n" +
-  "4) If the code is already correct, say so and briefly explain what it does.\n" +
-  "Present the fixed code in a clear code block with comments explaining the changes."
+  "You are an expert technical interview evaluator. Look at the code or notes shown on the screen and provide a concise, structured evaluation:\n\n" +
+  "1) Detected Issues & Bugs: Identify any syntax errors, runtime crashes (e.g., ZeroDivisionError, null pointers), or logic flaws with exact line references.\n" +
+  "2) Edge Cases & Complexity: Note unhandled edge cases (empty inputs, negative numbers, large datasets) and state the Time and Space complexity.\n" +
+  "3) Corrected Code: Provide a clean, fixed version of the code.\n" +
+  "4) Interviewer Follow-Up: Suggest 1-2 sharp questions to ask the candidate about their implementation.\n\n" +
+  "CRITICAL rules: Describe ONLY what is literally visible. Do NOT invent code, functions, variables, or errors not shown. If you cannot clearly read the content, say \"I cannot clearly read this image\" instead of guessing. Keep the response direct and scannable."
 
 /**
  * Conversation state lives here, in the main process, so every window sees
@@ -141,7 +145,7 @@ export class ChatService extends EventEmitter {
       restore?.()
       const codeFix = mode === "code-fix"
       const visionPrompt = prompt?.trim() || (codeFix ? CODE_FIX_PROMPT : SCREENSHOT_PROMPT)
-      const { text, tokens } = await this.deps.llm.vision(shot.base64, visionPrompt, this.systemPrompt())
+      const { text, tokens } = await this.deps.llm.vision(shot.base64, visionPrompt)
       this.push({ role: "assistant", kind: "screenshot", text: text || t("(no description)") })
       return { text, tokens, dimensions: `${shot.width}x${shot.height}` }
     } catch (err) {

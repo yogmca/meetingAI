@@ -8,10 +8,10 @@ export interface Capture {
   bytes: number
 }
 
-const MAX_WIDTH = 1280
-const MAX_HEIGHT = 800
-const JPEG_QUALITY = 70
-const MAX_BYTES = 350 * 1024
+const MAX_WIDTH = 1600
+const MAX_HEIGHT = 1000
+const JPEG_QUALITY = 80
+const MAX_BYTES = 500 * 1024
 
 /**
  * Grab the primary display as a JPEG small enough for a vision model.

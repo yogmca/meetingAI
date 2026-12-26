@@ -35,7 +35,7 @@ const PROBE_FAILURES_BEFORE_NOTICE: u32 = 3;
 /// What the model replies, alone, when what it heard needs no answer.
 pub const SKIP_TOKEN: &str = "[no-answer]";
 
-const SCREENSHOT_PROMPT: &str = "This is the user's current screen. Describe what matters and help with it: if it shows a question or a task, answer or solve it directly; if it shows code, explain or fix it; otherwise summarize what is on screen briefly.";
+const SCREENSHOT_PROMPT: &str = "You are an expert technical interview evaluator. Look at the code or notes shown on the screen and provide a concise, structured evaluation:\n\n1) Detected Issues & Bugs: Identify any syntax errors, runtime crashes (e.g., ZeroDivisionError, null pointers), or logic flaws with exact line references.\n2) Edge Cases & Complexity: Note unhandled edge cases (empty inputs, negative numbers, large datasets) and state the Time and Space complexity.\n3) Corrected Code: Provide a clean, fixed version of the code.\n4) Interviewer Follow-Up: Suggest 1-2 sharp questions to ask the candidate about their implementation.\n\nCRITICAL rules: Describe ONLY what is literally visible. Do NOT invent code, functions, variables, or errors not shown. If you cannot clearly read the content, say \"I cannot clearly read this image\" instead of guessing. Keep the response direct and scannable.";
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct ChatMessage {
@@ -344,8 +344,7 @@ impl ChatService {
             }
             let shot = shot?;
             let p = prompt.map(|p| p.trim().to_string()).filter(|p| !p.is_empty()).unwrap_or_else(|| SCREENSHOT_PROMPT.to_string());
-            let system = self.system_prompt();
-            let res = self.deps.llm.vision(&shot.base64, &p, Some(&system)).await.map_err(|e| error_text(&e))?;
+            let res = self.deps.llm.vision(&shot.base64, &p, None).await.map_err(|e| error_text(&e))?;
             let text = if res.text.is_empty() { t("(no description)") } else { res.text.clone() };
             self.push(None, "assistant", "screenshot", text);
             Ok(json!({ "text": res.text, "tokens": res.tokens, "dimensions": format!("{}x{}", shot.width, shot.height) }))
