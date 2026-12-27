@@ -152,15 +152,18 @@ export function PanelWindow() {
               <Levels levels={capture.levels} />
             ) : null}
             {settings && (
-              <Toggle
+              <Button
+                variant={interviewMode === "interview" ? "primary" : "ghost"}
                 size="sm"
-                checked={interviewMode === "interview"}
-                onChange={(on) => {
-                  void api.invoke("interview:switch-mode", on ? "interview" : "assistant")
-                  setInterviewMode(on ? "interview" : "assistant")
+                onClick={() => {
+                  const next = interviewMode === "interview" ? "assistant" : "interview"
+                  void api.invoke("interview:switch-mode", next)
+                  setInterviewMode(next)
                 }}
-                label={t(interviewMode === "interview" ? "Interview mode" : "Assistant mode")}
-              />
+                className="h-6 px-2 text-[11px] font-medium"
+              >
+                {interviewMode === "interview" ? "👤 Interview" : "🤖 Assistant"}
+              </Button>
             )}
             <Button variant="ghost" size="icon-sm" className="h-7 w-7" onClick={() => api.invoke("windows:hide", "chat")} title={t("Close (Esc)")}>
               <X className="h-3.5 w-3.5" />
@@ -886,6 +889,17 @@ function SettingsTab({ settings, update, plan, autoAllowed }: {
         </SettingRow>
         <SettingRow label={t("Suggested questions")} hint={t("Off: just the transcript, nothing is sent to the AI for them.")}>
           <Toggle checked={settings.suggestions} onChange={(on) => void update({ suggestions: on })} label={t("Suggested questions")} />
+        </SettingRow>
+        <SettingRow label={t("Interview mode")} hint={t("Interviewer asks, speaker answers, app validates answers.")}>
+          <Toggle
+            size="sm"
+            checked={settings.interviewMode === "interview"}
+            onChange={(on) => {
+              void api.invoke("interview:switch-mode", on ? "interview" : "assistant")
+              void update({ interviewMode: on ? "interview" : "assistant" })
+            }}
+            label={t(settings.interviewMode === "interview" ? "Interview mode" : "Assistant mode")}
+          />
         </SettingRow>
         <SettingRow label={t("Keep meetings on this computer")} hint={t("No meeting report and no sync to your account. Answers and suggested questions still use the AI.")}>
           <Toggle checked={settings.keepMeetingsLocal} onChange={(on) => void update({ keepMeetingsLocal: on })} label={t("Keep meetings on this computer")} />
