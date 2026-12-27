@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { Camera, Check, CircleHelp, Copy, Eraser, ExternalLink, FolderOpen, KeyRound, ListChecks, MessageSquareQuote, MessageSquareReply, Mic, PanelLeft, RefreshCw, SendHorizontal, Volume2, X } from "lucide-react"
+import { Camera, Check, CircleHelp, Copy, Eraser, ExternalLink, FolderOpen, KeyRound, ListChecks, Maximize, MessageSquareQuote, MessageSquareReply, Mic, Minus, PanelLeft, RefreshCw, SendHorizontal, Volume2, X } from "lucide-react"
 import {
   ANSWER_LENGTHS,
   AUDIO_SOURCE_LABELS,
@@ -165,6 +165,12 @@ export function PanelWindow() {
                 {interviewMode === "interview" ? "👤 Interview" : "🤖 Assistant"}
               </Button>
             )}
+            <Button variant="ghost" size="icon-sm" className="h-7 w-7" onClick={() => void api.invoke("windows:minimize", "chat")} title={t("Minimize")}>
+              <Minus className="h-3 w-3" />
+            </Button>
+            <Button variant="ghost" size="icon-sm" className="h-7 w-7" onClick={() => void api.invoke("windows:maximize", "chat")} title={t("Maximize")}>
+              <Maximize className="h-3 w-3" />
+            </Button>
             <Button variant="ghost" size="icon-sm" className="h-7 w-7" onClick={() => api.invoke("windows:hide", "chat")} title={t("Close (Esc)")}>
               <X className="h-3.5 w-3.5" />
             </Button>

@@ -33,6 +33,9 @@ export interface InvokeMap {
   "windows:show": (kind: WindowKind) => void
   "windows:hide": (kind: WindowKind) => void
   "windows:toggle": (kind: WindowKind) => boolean
+  "windows:minimize": (kind: WindowKind) => void
+  "windows:maximize": (kind: WindowKind) => void
+  "windows:is-maximized": (kind: WindowKind) => boolean
   "windows:toggle-all": () => void
   /** Show the panel on a tab; toggle hides it when it is already showing that tab. */
   "panel:show": (tab: PanelTab) => void
@@ -149,6 +152,9 @@ export const INVOKE_CHANNELS: InvokeChannel[] = [
   "windows:show",
   "windows:hide",
   "windows:toggle",
+  "windows:minimize",
+  "windows:maximize",
+  "windows:is-maximized",
   "windows:toggle-all",
   "panel:show",
   "panel:toggle",

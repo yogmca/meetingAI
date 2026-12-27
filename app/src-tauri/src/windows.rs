@@ -231,6 +231,28 @@ impl WindowManager {
         self.emit_state();
     }
 
+    pub fn minimize(&self, kind: &str) {
+        if let Some(w) = self.get(kind) {
+            let _ = w.minimize();
+        }
+    }
+
+    pub fn maximize(&self, kind: &str) {
+        let Some(w) = self.get(kind) else { return };
+        if w.is_maximized().unwrap_or(false) {
+            let _ = w.unmaximize();
+        } else {
+            let _ = w.maximize();
+        }
+        if kind != "main" {
+            self.emit_state();
+        }
+    }
+
+    pub fn is_maximized(&self, kind: &str) -> bool {
+        self.get(kind).and_then(|w| w.is_maximized().ok()).unwrap_or(false)
+    }
+
     pub fn toggle(&self, kind: &str) -> bool {
         if self.state.lock().unwrap().restore_set.is_none() && self.is_visible(kind) {
             self.hide(kind);

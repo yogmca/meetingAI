@@ -585,6 +585,15 @@ impl App {
                 ok
             }
             "windows:toggle" => Ok(json!(self.windows.toggle(&s(0)))),
+            "windows:minimize" => {
+                self.windows.minimize(&s(0));
+                ok
+            }
+            "windows:maximize" => {
+                self.windows.maximize(&s(0));
+                ok
+            }
+            "windows:is-maximized" => Ok(json!(self.windows.is_maximized(&s(0)))),
             "windows:toggle-all" => {
                 self.windows.toggle_all();
                 ok

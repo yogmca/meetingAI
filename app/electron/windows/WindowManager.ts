@@ -147,6 +147,22 @@ export class WindowManager extends EventEmitter {
     this.emitState()
   }
 
+  minimize(kind: WindowKind): void {
+    this.get(kind)?.minimize()
+  }
+
+  maximize(kind: WindowKind): void {
+    const win = this.get(kind)
+    if (!win) return
+    if (win.isMaximized()) win.unmaximize()
+    else win.maximize()
+    if (kind !== "main") this.emitState()
+  }
+
+  isMaximized(kind: WindowKind): boolean {
+    return this.get(kind)?.isMaximized() ?? false
+  }
+
   toggle(kind: WindowKind): boolean {
     if (!this.restoreSet && this.isVisible(kind)) {
       this.hide(kind)
