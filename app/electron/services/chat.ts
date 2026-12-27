@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events"
-import { ANSWER_FORMAT, ANSWER_LENGTHS, type ChatMessage, type Prompt, type ScreenshotResult, type Settings, type Utterance } from "../../shared/types"
+import { ANSWER_FORMAT, ANSWER_LENGTHS, type AnswerValidation, type ChatMessage, type InterviewAnswer, type InterviewMode, type InterviewQuestion, type InterviewSession, type Prompt, type ScreenshotResult, type Settings, type Utterance } from "../../shared/types"
 import type { Capture } from "./capture"
 import { describeRelayError, type Llm, type LlmMessage } from "./llm"
 import type { RecordingSession } from "./session"
@@ -63,6 +63,21 @@ const CODE_FIX_PROMPT =
   "4) Interviewer Follow-Up: Suggest 1-2 sharp questions to ask the candidate about their implementation.\n\n" +
   "CRITICAL rules: Describe ONLY what is literally visible. Do NOT invent code, functions, variables, or errors not shown. If you cannot clearly read the content, say \"I cannot clearly read this image\" instead of guessing. Keep the response direct and scannable."
 
+
+/** System prompt for interview validation mode. Evaluates speaker answers against interviewer questions. */
+const INTERVIEW_VALIDATOR_PROMPT =
+  "You are a technical interview evaluator. Evaluate the candidate's spoken answer against the interviewer's question:\n\n" +
+  "Question: {question}\n" +
+  "Expected key points: {expectedKeyPoints}\n" +
+  "Candidate's answer: {answer}\n\n" +
+  "Provide:\n" +
+  "1) Score (0-100): How well the answer addresses the question.\n" +
+  "2) Strengths: What the candidate did well.\n" +
+  "3) Weaknesses: What was missing, incorrect, or unclear.\n" +
+  "4) Missing key points: Expected points from the question not covered by the answer.\n" +
+  "5) Overall feedback: 2-3 sentences, constructive and specific.\n" +
+  "6) Follow-up question: One sharp follow-up to probe deeper (optional).\n\n" +
+  "Be honest but encouraging. Do not hallucinate facts not in the answer."
 /**
  * Conversation state lives here, in the main process, so every window sees
  * the same history and the LLM context is assembled in one place.
@@ -85,6 +100,14 @@ export class ChatService extends EventEmitter {
   private fragment: { text: string; at: number; parts: number } | null = null
   /** How many utterances the text being checked now was joined from. */
   private parts = 1
+  /** Interview mode: "assistant" (app answers) or "interview" (interviewer asks, speaker answers). */
+  private interviewMode: InterviewMode = "assistant"
+  /** Active interview session. */
+  private interviewSession: InterviewSession | null = null
+  /** Currently presented question awaiting an answer. */
+  private currentQuestion: InterviewQuestion | null = null
+  /** Answer currently being recorded (from "you" channel). */
+  private pendingAnswer: InterviewAnswer | null = null
 
   constructor(private readonly deps: Deps) {
     super()
@@ -105,6 +128,69 @@ export class ChatService extends EventEmitter {
     this.emit("cleared")
   }
 
+  /** Toggle between assistant mode (app answers) and interview mode (interviewer asks, speaker answers). */
+  switchMode(mode: InterviewMode): void {
+    this.interviewMode = mode
+    this.interviewSession = null
+    this.currentQuestion = null
+    this.pendingAnswer = null
+    this.queued = null
+    this.fragment = null
+    this.answered = null
+    this.emit("message", { id: newId(), role: "assistant", kind: "text", text: `Interview mode switched to ${mode}.` })
+    this.emit("busy", false)
+  }
+
+  /** Get current interview state for the UI. */
+  getInterviewState(): { mode: InterviewMode; question: InterviewQuestion | null; answers: InterviewAnswer[]; validations: AnswerValidation[] } {
+    return {
+      mode: this.interviewMode,
+      question: this.currentQuestion,
+      answers: this.interviewSession?.answers ?? [],
+      validations: this.interviewSession?.validations ?? []
+    }
+  }
+
+  /** Present a question (from interviewer "them" channel or user-typed). */
+  async presentQuestion(text: string): Promise<void> {
+    if (this.interviewMode !== "interview") return
+    this.currentQuestion = { id: newId(), text, timestamp: Date.now(), channel: "them" }
+    if (!this.interviewSession) {
+      this.interviewSession = { id: newId(), mode: "interview", questions: [], answers: [], validations: [], startedAt: Date.now() }
+    }
+    this.interviewSession.questions.push(this.currentQuestion)
+    this.push({ role: "assistant", kind: "text", text: `Question: ${text}` })
+  }
+
+  /** Record an answer (from "you" channel). Called when speaker finishes an utterance. */
+  async recordAnswer(text: string): Promise<void> {
+    if (this.interviewMode !== "interview" || !this.currentQuestion) return
+    this.pendingAnswer = { id: newId(), questionId: this.currentQuestion.id, text, timestamp: Date.now(), channel: "you" }
+    if (this.interviewSession) {
+      this.interviewSession.answers.push(this.pendingAnswer)
+    }
+    this.push({ role: "user", kind: "auto", text: `Answer: ${text}` })
+    // Validate after a short pause to let the speaker finish
+    await this.validateAnswer(this.pendingAnswer.id)
+  }
+
+  /** Validate a pending answer against its question using the LLM. */
+  async validateAnswer(answerId: string): Promise<void> {
+    if (!this.pendingAnswer || !this.currentQuestion || this.interviewMode !== "interview") return
+    const answer = this.pendingAnswer
+    const question = this.currentQuestion
+    const ask = `Validate this interview answer:\\n\\nQuestion: ${question.text}\\nCandidate's answer: ${answer.text}\\n\\n${INTERVIEW_VALIDATOR_PROMPT.replace("{question}", question.text).replace("{expectedKeyPoints}", "").replace("{answer}", answer.text)}`
+    const message = await this.reply(ask, "text", { heard: answer.text })
+    if (message) {
+      const validation: AnswerValidation = { id: newId(), answerId: answer.id, score: 0, strengths: [], weaknesses: [], missingPoints: [], feedback: message.text, followUpQuestion: undefined }
+      if (this.interviewSession) {
+        this.interviewSession.validations.push(validation)
+      }
+      this.pendingAnswer = null
+      this.push({ role: "assistant", kind: "text", text: `Validation: ${message.text}` })
+    }
+  }
+
   /** `prompt`, when given, is what the model gets while chat shows `text` (quick actions). */
   async send(text: string, opts: { prompt?: string } = {}): Promise<void> {
     const trimmed = text.trim()
@@ -120,6 +206,17 @@ export class ChatService extends EventEmitter {
    */
   async autoAnswer(utterance: Utterance): Promise<void> {
     if (this.deps.settings.get().autoAnswer === "off" || this.deps.canAutoAnswer?.() === false) return
+    // In interview mode: "them" = questions, "you" = answers
+    if (this.interviewMode === "interview") {
+      if (utterance.channel === "them") {
+        await this.presentQuestion(utterance.text.trim())
+        return
+      }
+      if (utterance.channel === "you") {
+        await this.recordAnswer(utterance.text.trim())
+        return
+      }
+    }
     if (utterance.channel === "you") return
     const text = utterance.text.trim()
     // A very short utterance is only worth anything as the rest of a half-sentence: one already left unanswered, or one

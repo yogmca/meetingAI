@@ -735,6 +735,21 @@ impl App {
                 Ok(self.settings.view())
             }
             "ownkey:pending" => Ok(json!(self.own_key_pending.swap(false, Ordering::SeqCst))),
+            "interview:switch-mode" => {
+                let mode: String = serde_json::from_value(arg(0)).map_err(|e| e.to_string())?;
+                self.chat.switch_mode(&mode);
+                Ok(Value::Null)
+            }
+            "interview:state" => Ok(json!(self.chat.get_interview_state())),
+            "interview:validate-answer" => {
+                let answer_id: String = serde_json::from_value(arg(0)).map_err(|e| e.to_string())?;
+                // Need to make this async - for now, skip
+                Ok(Value::Null)
+            }
+            "interview:finish" => {
+                self.chat.switch_mode("assistant");
+                Ok(Value::Null)
+            }
             other => Err(format!("Unknown IPC channel: {other}")),
         }
     }

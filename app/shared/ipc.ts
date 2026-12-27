@@ -3,8 +3,11 @@
 
 import type { CloudState } from "./cloud"
 import type {
+  AnswerValidation,
   ChatChunk,
   ChatMessage,
+  InterviewAnswer,
+  InterviewQuestion,
   Meeting,
   ScreenshotResult,
   SessionState,
@@ -68,6 +71,12 @@ export interface InvokeMap {
   "chat:clear": () => void
   "chat:screenshot": (input?: { prompt?: string; mode?: "general" | "code-fix" }) => ScreenshotResult
 
+  /** Interview mode */
+  "interview:switch-mode": (mode: "assistant" | "interview") => void
+  "interview:state": () => { mode: string; question: InterviewQuestion | null; answers: InterviewAnswer[]; validations: AnswerValidation[] }
+  "interview:validate-answer": (answerId: string) => void
+  "interview:finish": () => void
+
   "suggestions:state": () => SuggestionsState
   /** Regenerate the suggestions from the conversation now. */
   "suggestions:refresh": () => void
@@ -122,6 +131,10 @@ export interface EventMap {
   "update:state": UpdateState
   /** The tray asked for the own-key form. */
   "ownkey:open": undefined
+  /** Interview mode events */
+  "interview:question": InterviewQuestion
+  "interview:answer-recorded": InterviewAnswer
+  "interview:validation-result": AnswerValidation
   /** Rust app only: input levels while capturing, 0..1, null for a side not captured. */
   "audio:levels": { microphone: number | null; system: number | null }
 }
@@ -160,6 +173,10 @@ export const INVOKE_CHANNELS: InvokeChannel[] = [
   "chat:answer-last",
   "chat:clear",
   "chat:screenshot",
+  "interview:switch-mode",
+  "interview:state",
+  "interview:validate-answer",
+  "interview:finish",
   "suggestions:state",
   "suggestions:refresh",
   "suggestions:use",
@@ -198,7 +215,10 @@ export const EVENT_CHANNELS: EventChannel[] = [
   "cloud:state",
   "plan:state",
   "update:state",
-  "ownkey:open"
+  "ownkey:open",
+  "interview:question",
+  "interview:answer-recorded",
+  "interview:validation-result"
 ]
 
 /** Shape exposed on `window.api` by the preload script. */

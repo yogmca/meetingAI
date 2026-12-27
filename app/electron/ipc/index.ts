@@ -120,6 +120,30 @@ export function registerIpc(deps: IpcDeps): void {
   handle("chat:clear", () => chat.clear())
   handle("chat:screenshot", (_e, input) => chat.screenshot(input?.prompt, input?.mode))
 
+  // Interview mode
+  handle("interview:switch-mode", (_e, mode) => {
+    chat.switchMode(mode)
+  })
+  handle("interview:state", () => chat.getInterviewState())
+  handle("interview:validate-answer", async (_e, answerId) => {
+    await chat.validateAnswer(answerId)
+  })
+  handle("interview:finish", () => {
+    chat.switchMode("assistant")
+  })
+
+  // Forward interview events to renderer
+  chat.on("message", (msg) => {
+    if (msg.kind === "text" && msg.text.startsWith("Question:")) {
+      windows.broadcast("interview:question", {
+        id: msg.id,
+        text: msg.text.replace("Question: ", ""),
+        timestamp: msg.timestamp,
+        channel: "them" as const
+      })
+    }
+  })
+
   // Suggestions rail
   handle("suggestions:state", () => suggestions.state())
   handle("suggestions:refresh", () => {

@@ -44,6 +44,11 @@ const LISTENING_SYSTEM_PROMPT: &str = "You answer questions heard in a live meet
 /** User-facing prompt shown with screenshot analysis (screen mode). */
 const SCREENSHOT_PROMPT: &str = "You are an expert technical interview evaluator. Look at the code or notes shown on the screen and provide a concise, structured evaluation:\n\n1) Detected Issues & Bugs: Identify any syntax errors, runtime crashes (e.g., ZeroDivisionError, null pointers), or logic flaws with exact line references.\n2) Edge Cases & Complexity: Note unhandled edge cases (empty inputs, negative numbers, large datasets) and state the Time and Space complexity.\n3) Corrected Code: Provide a clean, fixed version of the code.\n4) Interviewer Follow-Up: Suggest 1-2 sharp questions to ask the candidate about their implementation.\n\nCRITICAL rules: Describe ONLY what is literally visible. Do NOT invent code, functions, variables, or errors not shown. If you cannot clearly read the content, say \"I cannot clearly read this image\" instead of guessing. Keep the response direct and scannable.";
 
+/** System prompt for interview validation mode. Evaluates speaker answers against interviewer questions. */
+const INTERVIEW_VALIDATOR_PROMPT: &str = "You are a technical interview evaluator. Evaluate the candidate's spoken answer against the interviewer's question:\n\nQuestion: {question}\nExpected key points: {expectedKeyPoints}\nCandidate's answer: {answer}\n\nProvide:\n1) Score (0-100): How well the answer addresses the question.\n2) Strengths: What the candidate did well.\n3) Weaknesses: What was missing, incorrect, or unclear.\n4) Missing key points: Expected points from the question not covered by the answer.\n5) Overall feedback: 2-3 sentences, constructive and specific.\n6) Follow-up question: One sharp follow-up to probe deeper (optional).\n\nBe honest but encouraging. Do not hallucinate facts not in the answer.";
+
+
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct ChatMessage {
     pub id: String,
@@ -135,6 +140,58 @@ struct State {
     probe_failure: Option<(String, f64)>,
     probe_failures: u32,
     checking_unfinished: bool,
+    /// Interview mode: "assistant" (app answers) or "interview" (interviewer asks, speaker answers).
+    interview_mode: String,
+    /// Active interview session.
+    interview_session: Option<InterviewSession>,
+    /// Currently presented question awaiting an answer.
+    current_question: Option<InterviewQuestion>,
+    /// Answer currently being recorded (from "you" channel).
+    pending_answer: Option<InterviewAnswer>,
+}
+
+/// Interview question from interviewer ("them" channel).
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct InterviewQuestion {
+    pub id: String,
+    pub text: String,
+    pub timestamp: f64,
+    pub channel: String,
+}
+
+/// Interview answer from speaker ("you" channel).
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct InterviewAnswer {
+    pub id: String,
+    pub question_id: String,
+    pub text: String,
+    pub timestamp: f64,
+    pub channel: String,
+}
+
+/// Validation result for an interview answer.
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct AnswerValidation {
+    pub id: String,
+    pub answer_id: String,
+    pub score: i32,
+    pub strengths: Vec<String>,
+    pub weaknesses: Vec<String>,
+    pub missing_points: Vec<String>,
+    pub feedback: String,
+    pub follow_up_question: Option<String>,
+}
+
+/// Interview session state.
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+pub struct InterviewSession {
+    pub id: String,
+    pub mode: String,
+    pub questions: Vec<InterviewQuestion>,
+    pub answers: Vec<InterviewAnswer>,
+    pub validations: Vec<AnswerValidation>,
+    pub started_at: f64,
+    pub ended_at: Option<f64>,
 }
 
 pub struct ChatService {
@@ -246,7 +303,9 @@ fn error_text(err: &LlmError) -> String {
 
 impl ChatService {
     pub fn new(deps: ChatDeps) -> Arc<ChatService> {
-        Arc::new(ChatService { deps, state: Mutex::new(State { parts: 1, ..Default::default() }), events: Events::default() })
+        let mut state = State { parts: 1, ..Default::default() };
+        state.interview_mode = "assistant".to_string();
+        Arc::new(ChatService { deps, state: Mutex::new(state), events: Events::default() })
     }
 
     pub fn is_busy(&self) -> bool {
@@ -264,6 +323,119 @@ impl ChatService {
             Self::reset_heard_locked(&mut st);
         }
         self.events.emit("cleared", &Value::Null);
+    }
+
+    /// Toggle between assistant mode (app answers) and interview mode (interviewer asks, speaker answers).
+    pub fn switch_mode(&self, mode: &str) {
+        let mut st = self.state.lock().unwrap();
+        st.interview_mode = mode.to_string();
+        st.interview_session = None;
+        st.current_question = None;
+        st.pending_answer = None;
+        st.queued = None;
+        st.fragment = None;
+        st.answered = None;
+        drop(st);
+        self.events.emit("message", &json!({ "id": new_id(), "role": "assistant", "kind": "text", "text": format!("Interview mode switched to {mode}.") }));
+    }
+
+    /// Get current interview state for the UI.
+    pub fn get_interview_state(&self) -> Value {
+        let st = self.state.lock().unwrap();
+        json!({
+            "mode": st.interview_mode,
+            "question": st.current_question.as_ref().map(|q| json!({ "id": q.id, "text": q.text, "timestamp": q.timestamp, "channel": q.channel })),
+            "answers": st.interview_session.as_ref().map(|s| s.answers.iter().map(|a| json!({ "id": a.id, "question_id": a.question_id, "text": a.text, "timestamp": a.timestamp, "channel": a.channel })).collect::<Vec<_>>()).unwrap_or(Value::Null),
+            "validations": st.interview_session.as_ref().map(|s| s.validations.iter().map(|v| json!({ "id": v.id, "answer_id": v.answer_id, "score": v.score, "strengths": v.strengths, "weaknesses": v.weaknesses, "missing_points": v.missing_points, "feedback": v.feedback, "follow_up_question": v.follow_up_question })).collect::<Vec<_>>()).unwrap_or(Value::Null),
+        })
+    }
+
+    /// Present a question (from interviewer "them" channel or user-typed).
+    pub async fn present_question(&self, text: String) {
+        let mode = { self.state.lock().unwrap().interview_mode.clone() };
+        if mode != "interview" { return; }
+        let question = InterviewQuestion {
+            id: new_id(),
+            text: text.clone(),
+            timestamp: now_ms(),
+            channel: "them".to_string(),
+        };
+        let mut st = self.state.lock().unwrap();
+        st.current_question = Some(question.clone());
+        if st.interview_session.is_none() {
+            st.interview_session = Some(InterviewSession {
+                id: new_id(),
+                mode: "interview".to_string(),
+                questions: vec![],
+                answers: vec![],
+                validations: vec![],
+                started_at: now_ms(),
+                ended_at: None,
+            });
+        }
+        if let Some(ref mut sess) = st.interview_session {
+            sess.questions.push(question);
+        }
+        drop(st);
+        self.events.emit("message", &json!({ "id": new_id(), "role": "assistant", "kind": "text", "text": format!("Question: {text}") }));
+    }
+
+    /// Record an answer (from "you" channel). Called when speaker finishes an utterance.
+    pub async fn record_answer(&self, text: String) {
+        let (mode, question_id) = {
+            let st = self.state.lock().unwrap();
+            (st.interview_mode.clone(), st.current_question.as_ref().map(|q| q.id.clone()))
+        };
+        if mode != "interview" || question_id.is_none() { return; }
+        let answer = InterviewAnswer {
+            id: new_id(),
+            question_id: question_id.unwrap(),
+            text,
+            timestamp: now_ms(),
+            channel: "you".to_string(),
+        };
+        let answer_id = answer.id.clone();
+        let mut st = self.state.lock().unwrap();
+        if let Some(ref mut sess) = st.interview_session {
+            sess.answers.push(answer.clone());
+        }
+        st.pending_answer = Some(answer);
+        drop(st);
+        self.events.emit("message", &json!({ "id": new_id(), "role": "user", "kind": "auto", "text": format!("Answer: {text}") }));
+        // Validate after a short pause
+        self.validate_answer(answer_id).await;
+    }
+
+    /// Validate a pending answer against its question using the LLM.
+    pub async fn validate_answer(&self, answer_id: String) {
+        let (pending, question, mode) = {
+            let st = self.state.lock().unwrap();
+            (st.pending_answer.as_ref().cloned(), st.current_question.as_ref().cloned(), st.interview_mode.clone())
+        };
+        if mode != "interview" || pending.is_none() || question.is_none() { return; }
+        let answer = pending.unwrap();
+        let question_text = question.unwrap().text;
+        let ask = format!("Validate this interview answer:\n\nQuestion: {question_text}\nCandidate's answer: {}\n\n{}", answer.text, INTERVIEW_VALIDATOR_PROMPT.replace("{question}", &question_text).replace("{expectedKeyPoints}", "").replace("{answer}", &answer.text));
+        let message = self.reply(ask, "text", Some(answer.text.clone()), false).await;
+        if let Some(m) = message {
+            let validation = AnswerValidation {
+                id: new_id(),
+                answer_id,
+                score: 0,
+                strengths: vec![],
+                weaknesses: vec![],
+                missing_points: vec![],
+                feedback: m.text,
+                follow_up_question: None,
+            };
+            let mut st = self.state.lock().unwrap();
+            if let Some(ref mut sess) = st.interview_session {
+                sess.validations.push(validation.clone());
+            }
+            st.pending_answer = None;
+            drop(st);
+            self.events.emit("message", &json!({ "id": new_id(), "role": "assistant", "kind": "text", "text": format!("Validation: {}", m.text) }));
+        }
     }
 
     /// `prompt`, when given, is what the model gets while chat shows `text` (quick actions).
@@ -285,6 +457,20 @@ impl ChatService {
     pub async fn auto_answer(self: Arc<Self>, utterance: Utterance) {
         if self.deps.settings.auto_answer() == "off" || !self.can_auto_answer() {
             return;
+        }
+        // In interview mode: "them" = questions, "you" = answers
+        let st = self.state.lock().unwrap();
+        let mode = st.interview_mode.clone();
+        drop(st);
+        if mode == "interview" {
+            if utterance.channel.as_deref() == Some("them") {
+                self.present_question(utterance.text.trim().to_string()).await;
+                return;
+            }
+            if utterance.channel.as_deref() == Some("you") {
+                self.record_answer(utterance.text.trim().to_string()).await;
+                return;
+            }
         }
         if utterance.channel.as_deref() == Some("you") {
             return;
@@ -607,6 +793,9 @@ impl ChatService {
         st.answered = None;
         st.probe_failure = None;
         st.probe_failures = 0;
+        st.interview_session = None;
+        st.current_question = None;
+        st.pending_answer = None;
     }
 
     /// A new session, or the chat was cleared: nothing heard before counts any more.

@@ -11,10 +11,13 @@ import {
   segmentLabel,
   suggestionsVisible,
   type AnswerLength,
+  type AnswerValidation,
   type AudioSource,
   type AutoAnswerMode,
   type ChatChunk,
   type ChatMessage,
+  type InterviewAnswer,
+  type InterviewQuestion,
   type LanguageCode,
   type OwnKeyView,
   type PanelTab,
@@ -43,6 +46,13 @@ export function PanelWindow() {
   const session = useSessionState()
   const [settings, update] = useSettings()
   const [tab, setTab] = useState<PanelTab>("answers")
+  const [interviewMode, setInterviewMode] = useState<"assistant" | "interview">("assistant")
+  const [interviewState, setInterviewState] = useState<{
+    mode: string
+    question: InterviewQuestion | null
+    answers: InterviewAnswer[]
+    validations: AnswerValidation[]
+  } | null>(null)
   const capture = useAudioCapture(session)
   const transcript = useLiveTranscript(session)
   const suggestions = useSuggestions()
@@ -52,6 +62,29 @@ export function PanelWindow() {
     void api.invoke("windows:state").then((s) => setTab(s.panelTab))
   }, [])
   useEvent("panel:tab", setTab)
+  useEvent("interview:question", (q: InterviewQuestion) => {
+    setInterviewState((s) => ({
+      ...s!,
+      question: q,
+      answers: s?.answers ?? [],
+      validations: s?.validations ?? []
+    }))
+  })
+  useEvent("interview:answer-recorded", (a: InterviewAnswer) => {
+    setInterviewState((s) => ({
+      ...s!,
+      answers: [...(s?.answers ?? []), a]
+    }))
+  })
+  useEvent("interview:validation-result", (v: AnswerValidation) => {
+    setInterviewState((s) => ({
+      ...s!,
+      validations: [...(s?.validations ?? []), v]
+    }))
+  })
+  useEffect(() => {
+    void api.invoke("interview:state").then(setInterviewState).catch(() => {})
+  }, [])
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") void api.invoke("windows:hide", "chat")
@@ -118,6 +151,17 @@ export function PanelWindow() {
             ) : tab === "transcript" ? (
               <Levels levels={capture.levels} />
             ) : null}
+            {settings && (
+              <Toggle
+                size="sm"
+                checked={interviewMode === "interview"}
+                onChange={(on) => {
+                  void api.invoke("interview:switch-mode", on ? "interview" : "assistant")
+                  setInterviewMode(on ? "interview" : "assistant")
+                }}
+                label={t(interviewMode === "interview" ? "Interview mode" : "Assistant mode")}
+              />
+            )}
             <Button variant="ghost" size="icon-sm" className="h-7 w-7" onClick={() => api.invoke("windows:hide", "chat")} title={t("Close (Esc)")}>
               <X className="h-3.5 w-3.5" />
             </Button>
@@ -138,7 +182,14 @@ export function PanelWindow() {
           <div className="flex min-w-0 flex-1 flex-col">
             {/* Both tabs stay mounted: a reply keeps streaming and scroll positions survive tab switches. */}
             <div className={cn("min-h-0 flex-1 flex-col", tab === "answers" ? "flex" : "hidden")}>
-              <Answers listening={session.status !== "idle"} handsFree={handsFree} autoAllowed={autoAllowed} plan={plan} />
+              <Answers
+                listening={session.status !== "idle"}
+                handsFree={handsFree}
+                autoAllowed={autoAllowed}
+                plan={plan}
+                interviewMode={interviewMode}
+                interviewState={interviewState}
+              />
             </div>
             <div className={cn("min-h-0 flex-1 flex-col", tab === "transcript" ? "flex" : "hidden")}>
               <Transcript
@@ -293,7 +344,7 @@ function Suggestions({ state, plan, onOff }: { state: SuggestionsState; plan: Pl
   )
 }
 
-function Answers({ listening, handsFree, autoAllowed, plan }: { listening: boolean; handsFree: boolean; autoAllowed: boolean; plan: PlanState }) {
+function Answers({ listening, handsFree, autoAllowed, plan, interviewMode, interviewState }: { listening: boolean; handsFree: boolean; autoAllowed: boolean; plan: PlanState; interviewMode: string; interviewState: { mode: string; question: InterviewQuestion | null; answers: InterviewAnswer[]; validations: AnswerValidation[] } | null }) {
   const [history, setHistory] = useState<ChatMessage[]>([])
   const [stream, setStream] = useState<ChatChunk | null>(null)
   const [busy, setBusy] = useState(false)
@@ -367,6 +418,38 @@ function Answers({ listening, handsFree, autoAllowed, plan }: { listening: boole
         </div>
       )}
 
+      {interviewMode === "interview" && interviewState && (
+        <div className="border-t border-white/10 px-2.5 py-2 bg-white/5">
+          <h3 className="text-[11px] font-medium text-sky-300 mb-1">{t("Interview Mode")}</h3>
+          {interviewState.question && (
+            <div className="mb-2">
+              <span className="text-[10px] text-white/40 uppercase tracking-wider">{t("Question")}</span>
+              <p className="text-white/90 leading-snug">{interviewState.question.text}</p>
+            </div>
+          )}
+          {interviewState.answers.length > 0 && (
+            <div className="mb-2">
+              <span className="text-[10px] text-white/40 uppercase tracking-wider">{t("Your Answer")}</span>
+              <p className="text-white/90 leading-snug">{interviewState.answers[interviewState.answers.length - 1].text}</p>
+            </div>
+          )}
+          {interviewState.validations.length > 0 && (
+            <div className="mt-1 rounded-md bg-white/[0.05] p-1.5">
+              <span className="text-[10px] text-white/40 uppercase tracking-wider block mb-1">{t("Evaluation")}</span>
+              <p className="text-white/85 leading-snug text-sm">{interviewState.validations[interviewState.validations.length - 1].feedback}</p>
+            </div>
+          )}
+        </div>
+      )}
+
+      {interviewMode === "interview" && interviewState && (
+        <div className="flex items-center gap-1 border-t border-white/10 px-2.5 py-1">
+          <Button variant="outline" size="sm" className="h-6 px-2 text-[11px]" onClick={() => void api.invoke("interview:finish")}>
+            {t("End Interview")}
+          </Button>
+        </div>
+      )}
+
       <PlanBar plan={plan} />
 
       <form
@@ -380,7 +463,7 @@ function Answers({ listening, handsFree, autoAllowed, plan }: { listening: boole
           <Button type="button" variant="ghost" size="icon-sm" title={t("Analyze my screen")} disabled={busy} onClick={() => void api.invoke("chat:screenshot", { mode: codeFixMode ? "code-fix" : "general" }).catch(() => {})}>
             <Camera className="h-3.5 w-3.5" />
           </Button>
-          <Toggle size="sm" checked={codeFixMode} onChange={setCodeFixMode} label={t("Fix code")} className="text-[10px]" />
+          <Toggle size="sm" checked={codeFixMode} onChange={setCodeFixMode} label={t("Fix code")} />
         </div>
         <input
           ref={inputRef}

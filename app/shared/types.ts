@@ -203,6 +203,7 @@ export interface Settings {
   cloud: import("./cloud").CloudAccount | null
   /** The user's own OpenAI-compatible endpoint; when set, AI requests go there instead of the relay. Never synced. */
   ownKey: OwnKey | null
+  /** Current interview mode: "assistant" (app answers) or "interview" (interviewer asks, speaker answers). */  interviewMode: InterviewMode
 }
 
 export interface OwnKey {
@@ -314,7 +315,8 @@ export const DEFAULT_SETTINGS: Settings = {
   activePromptId: DEFAULT_PROMPT.id,
   shortcuts: DEFAULT_SHORTCUTS,
   cloud: null,
-  ownKey: null
+  ownKey: null,
+  interviewMode: "assistant"
 }
 
 /** Settings as seen by the renderer, plus resolved facts about the environment. */
@@ -326,6 +328,7 @@ export interface SettingsView extends Omit<Settings, "ownKey"> {
   uiLocale: LanguageCode
   /** Shortcuts that could not be registered because another app owns them. */
   shortcutConflicts: ShortcutAction[]
+  interviewMode: InterviewMode
 }
 
 export type SessionStatus = "idle" | "connecting" | "recording" | "paused"
@@ -516,6 +519,45 @@ export interface ScreenshotResult {
   text: string
   tokens: number
   dimensions: string
+}
+
+/** Interview mode: the app reverses its role — interviewer asks, speaker answers, app validates. */
+export type InterviewMode = "assistant" | "interview"
+
+export interface InterviewQuestion {
+  id: string
+  text: string
+  timestamp: number
+  channel: Channel  // always "them"
+}
+
+export interface InterviewAnswer {
+  id: string
+  questionId: string
+  text: string
+  timestamp: number
+  channel: Channel  // always "you"
+}
+
+export interface AnswerValidation {
+  id: string
+  answerId: string
+  score: number          // 0-100
+  strengths: string[]
+  weaknesses: string[]
+  missingPoints: string[]
+  feedback: string
+  followUpQuestion?: string
+}
+
+export interface InterviewSession {
+  id: string
+  mode: InterviewMode
+  questions: InterviewQuestion[]
+  answers: InterviewAnswer[]
+  validations: AnswerValidation[]
+  startedAt: number
+  endedAt?: number
 }
 
 export function speakerLabel(speaker: number | null): string {
