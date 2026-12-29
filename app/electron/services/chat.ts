@@ -115,6 +115,7 @@ export class ChatService extends EventEmitter {
   private parts = 1
   /** Interview mode: "assistant" (app answers) or "interview" (interviewer asks, speaker answers). */
   private interviewMode: InterviewMode = "assistant"
+  /** Last text we spoke, to avoid echo/feedback loops. */  private lastSpokenText: string | null = null
   /** Active interview session. */
   private interviewSession: InterviewSession | null = null
   /** Currently presented question awaiting an answer. */
@@ -189,6 +190,8 @@ export class ChatService extends EventEmitter {
     }
     // Tutorial mode: treat any utterance as a question and answer with examples
     if (this.interviewMode !== "tutorial") return
+    // Skip if this matches recently spoken text (avoid echo/feedback loop)
+    if (this.lastSpokenText && wordsOf(text) === wordsOf(this.lastSpokenText)) return
     const question = { id: newId(), text, timestamp: Date.now(), channel: "you" }
     this.currentQuestion = question
     if (!this.interviewSession) {
@@ -236,6 +239,8 @@ export class ChatService extends EventEmitter {
   /** Answer a tutorial question heard from "them" channel with examples. */
   async answerTutorialQuestionFromText(text: string): Promise<void> {
     if (this.interviewMode !== "tutorial") return
+    // Skip if this matches recently spoken text (avoid echo/feedback loop)
+    if (this.lastSpokenText && wordsOf(text) === wordsOf(this.lastSpokenText)) return
     const question = { id: newId(), text, timestamp: Date.now(), channel: "them" }
     this.currentQuestion = question
     if (!this.interviewSession) {
@@ -403,6 +408,7 @@ export class ChatService extends EventEmitter {
     this.queued = null
     this.fragment = null
     this.answered = null
+    this.lastSpokenText = null
   }
 
   private systemPrompt(): string {
@@ -414,6 +420,10 @@ export class ChatService extends EventEmitter {
     this.history.push(message)
     if (this.history.length > MAX_HISTORY) this.history = this.history.slice(-MAX_HISTORY)
     this.emit("message", message)
+    // Track spoken text to avoid echo/feedback loops
+    if (message.role === "assistant") {
+      this.lastSpokenText = message.text
+    }
     return message
   }
 
