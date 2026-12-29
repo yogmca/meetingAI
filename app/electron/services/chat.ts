@@ -78,6 +78,19 @@ const INTERVIEW_VALIDATOR_PROMPT =
   "5) Overall feedback: 2-3 sentences, constructive and specific.\n" +
   "6) Follow-up question: One sharp follow-up to probe deeper (optional).\n\n" +
   "Be honest but encouraging. Do not hallucinate facts not in the answer."
+
+/** System prompt for tutorial mode. Speaker answers questions with examples. */
+const TUTORIAL_SYSTEM_PROMPT =
+  "You are answering questions heard in a meeting or interview, in tutorial mode.\\n\\n" +
+  "For every question asked, you must:\\n" +
+  "1) Give a clear, direct answer first.\\n" +
+  "2) Provide a concrete code or system example.\\n" +
+  "3) Explain the example step by step.\\n" +
+  "4) Give a key takeaway or summary.\\n\\n" +
+  "Always answer in the first person as the speaker. Use spoken language with contractions.\\n" +
+  "Never say \"I cannot answer\" or ask clarifying questions — answer based on what you know.\\n" +
+  "No headings, no closing question, keep it scannable and ready to say out loud."
+
 /**
  * Conversation state lives here, in the main process, so every window sees
  * the same history and the LLM context is assembled in one place.
@@ -153,10 +166,10 @@ export class ChatService extends EventEmitter {
 
   /** Present a question (from interviewer "them" channel or user-typed). */
   async presentQuestion(text: string): Promise<void> {
-    if (this.interviewMode !== "interview") return
+    if (this.interviewMode !== "interview" && this.interviewMode !== "tutorial") return
     this.currentQuestion = { id: newId(), text, timestamp: Date.now(), channel: "them" }
     if (!this.interviewSession) {
-      this.interviewSession = { id: newId(), mode: "interview", questions: [], answers: [], validations: [], startedAt: Date.now() }
+      this.interviewSession = { id: newId(), mode: this.interviewMode, questions: [], answers: [], validations: [], startedAt: Date.now() }
     }
     this.interviewSession.questions.push(this.currentQuestion)
     this.push({ role: "assistant", kind: "text", text: `Question: ${text}` })
@@ -164,14 +177,18 @@ export class ChatService extends EventEmitter {
 
   /** Record an answer (from "you" channel). Called when speaker finishes an utterance. */
   async recordAnswer(text: string): Promise<void> {
-    if (this.interviewMode !== "interview" || !this.currentQuestion) return
+    if ((this.interviewMode !== "interview" && this.interviewMode !== "tutorial") || !this.currentQuestion) return
     this.pendingAnswer = { id: newId(), questionId: this.currentQuestion.id, text, timestamp: Date.now(), channel: "you" }
     if (this.interviewSession) {
       this.interviewSession.answers.push(this.pendingAnswer)
     }
     this.push({ role: "user", kind: "auto", text: `Answer: ${text}` })
-    // Validate after a short pause to let the speaker finish
-    await this.validateAnswer(this.pendingAnswer.id)
+    // In interview mode, validate the answer. In tutorial mode, answer with examples.
+    if (this.interviewMode === "interview") {
+      await this.validateAnswer(this.pendingAnswer.id)
+    } else if (this.interviewMode === "tutorial") {
+      await this.answerTutorialQuestion(this.pendingAnswer.id)
+    }
   }
 
   /** Validate a pending answer against its question using the LLM. */
@@ -191,6 +208,19 @@ export class ChatService extends EventEmitter {
     }
   }
 
+  /** Answer a tutorial question with examples (no validation/scoring). */
+  async answerTutorialQuestion(answerId: string): Promise<void> {
+    if (!this.pendingAnswer || !this.currentQuestion || this.interviewMode !== "tutorial") return
+    const answer = this.pendingAnswer
+    const question = this.currentQuestion
+    const ask = `Answer this question with examples:\\n\\nQuestion: ${question.text}\\nSpeaker's answer: ${answer.text}\\n\\n${TUTORIAL_SYSTEM_PROMPT}`
+    const message = await this.reply(ask, "text", { heard: answer.text })
+    if (message) {
+      this.pendingAnswer = null
+      this.push({ role: "assistant", kind: "text", text: `Tutorial answer: ${message.text}` })
+    }
+  }
+
   /** `prompt`, when given, is what the model gets while chat shows `text` (quick actions). */
   async send(text: string, opts: { prompt?: string } = {}): Promise<void> {
     const trimmed = text.trim()
@@ -207,7 +237,8 @@ export class ChatService extends EventEmitter {
   async autoAnswer(utterance: Utterance): Promise<void> {
     if (this.deps.settings.get().autoAnswer === "off" || this.deps.canAutoAnswer?.() === false) return
     // In interview mode: "them" = questions, "you" = answers
-    if (this.interviewMode === "interview") {
+    // In tutorial mode: "them" = questions, "you" = answers with examples
+    if (this.interviewMode === "interview" || this.interviewMode === "tutorial") {
       if (utterance.channel === "them") {
         await this.presentQuestion(utterance.text.trim())
         return
@@ -313,7 +344,7 @@ export class ChatService extends EventEmitter {
   private async reply(userContent: string, kind: "text" | "auto", opts: { heard?: string } = {}): Promise<ChatMessage | null> {
     // send() has already pushed the user's message; an auto-answer has not pushed anything yet.
     const history = opts.heard === undefined ? this.history.slice(0, -1) : this.history
-    const system = kind === "auto" ? LISTENING_SYSTEM_PROMPT : this.systemPrompt()
+    const system = kind === "auto" && this.interviewMode === "tutorial" ? TUTORIAL_SYSTEM_PROMPT : kind === "auto" ? LISTENING_SYSTEM_PROMPT : this.systemPrompt()
     const messages = buildMessages({ system, history, transcript: this.deps.session.transcriptText() })
     messages.push({ role: "user", content: userContent })
 

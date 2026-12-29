@@ -75,7 +75,7 @@ export interface InvokeMap {
   "chat:screenshot": (input?: { prompt?: string; mode?: "general" | "code-fix" }) => ScreenshotResult
 
   /** Interview mode */
-  "interview:switch-mode": (mode: "assistant" | "interview") => void
+  "interview:switch-mode": (mode: "assistant" | "interview" | "tutorial") => void
   "interview:state": () => { mode: string; question: InterviewQuestion | null; answers: InterviewAnswer[]; validations: AnswerValidation[] }
   "interview:validate-answer": (answerId: string) => void
   "interview:finish": () => void

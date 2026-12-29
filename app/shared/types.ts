@@ -522,7 +522,7 @@ export interface ScreenshotResult {
 }
 
 /** Interview mode: the app reverses its role — interviewer asks, speaker answers, app validates. */
-export type InterviewMode = "assistant" | "interview"
+export type InterviewMode = "assistant" | "interview" | "tutorial"
 
 export interface InterviewQuestion {
   id: string

@@ -46,7 +46,7 @@ export function PanelWindow() {
   const session = useSessionState()
   const [settings, update] = useSettings()
   const [tab, setTab] = useState<PanelTab>("answers")
-  const [interviewMode, setInterviewMode] = useState<"assistant" | "interview">("assistant")
+  const [interviewMode, setInterviewMode] = useState<"assistant" | "interview" | "tutorial">("assistant")
   const [interviewState, setInterviewState] = useState<{
     mode: string
     question: InterviewQuestion | null
@@ -152,18 +152,32 @@ export function PanelWindow() {
               <Levels levels={capture.levels} />
             ) : null}
             {settings && (
-              <Button
-                variant={interviewMode === "interview" ? "primary" : "ghost"}
-                size="sm"
-                onClick={() => {
-                  const next = interviewMode === "interview" ? "assistant" : "interview"
-                  void api.invoke("interview:switch-mode", next)
-                  setInterviewMode(next)
-                }}
-                className="h-6 px-2 text-[11px] font-medium"
-              >
-                {interviewMode === "interview" ? "👤 Interview" : "🤖 Assistant"}
-              </Button>
+              <>
+                <Button
+                  variant={interviewMode === "interview" ? "primary" : "ghost"}
+                  size="sm"
+                  onClick={() => {
+                    const next = interviewMode === "interview" ? "assistant" : "interview"
+                    void api.invoke("interview:switch-mode", next)
+                    setInterviewMode(next)
+                  }}
+                  className="h-6 px-2 text-[11px] font-medium"
+                >
+                  {interviewMode === "interview" ? "👤 Interview" : "🤖 Assistant"}
+                </Button>
+                <Button
+                  variant={interviewMode === "tutorial" ? "primary" : "ghost"}
+                  size="sm"
+                  onClick={() => {
+                    const next = interviewMode === "tutorial" ? "assistant" : "tutorial"
+                    void api.invoke("interview:switch-mode", next)
+                    setInterviewMode(next)
+                  }}
+                  className="h-6 px-2 text-[11px] font-medium"
+                >
+                  {interviewMode === "tutorial" ? "📚 Tutorial" : "📚 Tutorial"}
+                </Button>
+              </>
             )}
             <Button variant="ghost" size="icon-sm" className="h-7 w-7" onClick={() => void api.invoke("windows:minimize", "chat")} title={t("Minimize")}>
               <Minus className="h-3 w-3" />
@@ -896,15 +910,17 @@ function SettingsTab({ settings, update, plan, autoAllowed }: {
         <SettingRow label={t("Suggested questions")} hint={t("Off: just the transcript, nothing is sent to the AI for them.")}>
           <Toggle checked={settings.suggestions} onChange={(on) => void update({ suggestions: on })} label={t("Suggested questions")} />
         </SettingRow>
-        <SettingRow label={t("Interview mode")} hint={t("Interviewer asks, speaker answers, app validates answers.")}>
+        <SettingRow label={t("Interview mode")} hint={t("Assistant answers, Interviewer asks/speaker answers validates, or Tutorial answers with examples.")}>
           <Toggle
             size="sm"
-            checked={settings.interviewMode === "interview"}
+            checked={settings.interviewMode !== "assistant"}
             onChange={(on) => {
-              void api.invoke("interview:switch-mode", on ? "interview" : "assistant")
-              void update({ interviewMode: on ? "interview" : "assistant" })
+              const current = settings.interviewMode
+              const next = !on ? "assistant" : current === "interview" ? "tutorial" : current === "tutorial" ? "assistant" : "interview"
+              void api.invoke("interview:switch-mode", next)
+              void update({ interviewMode: next as any })
             }}
-            label={t(settings.interviewMode === "interview" ? "Interview mode" : "Assistant mode")}
+            label={t(settings.interviewMode === "interview" ? "Interview mode" : settings.interviewMode === "tutorial" ? "Tutorial mode" : "Assistant mode")}
           />
         </SettingRow>
         <SettingRow label={t("Keep meetings on this computer")} hint={t("No meeting report and no sync to your account. Answers and suggested questions still use the AI.")}>

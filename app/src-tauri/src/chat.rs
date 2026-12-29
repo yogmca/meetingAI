@@ -47,6 +47,9 @@ const SCREENSHOT_PROMPT: &str = "You are an expert technical interview evaluator
 /** System prompt for interview validation mode. Evaluates speaker answers against interviewer questions. */
 const INTERVIEW_VALIDATOR_PROMPT: &str = "You are a technical interview evaluator. Evaluate the candidate's spoken answer against the interviewer's question:\n\nQuestion: {question}\nExpected key points: {expectedKeyPoints}\nCandidate's answer: {answer}\n\nProvide:\n1) Score (0-100): How well the answer addresses the question.\n2) Strengths: What the candidate did well.\n3) Weaknesses: What was missing, incorrect, or unclear.\n4) Missing key points: Expected points from the question not covered by the answer.\n5) Overall feedback: 2-3 sentences, constructive and specific.\n6) Follow-up question: One sharp follow-up to probe deeper (optional).\n\nBe honest but encouraging. Do not hallucinate facts not in the answer.";
 
+/** System prompt for tutorial mode. Speaker answers questions with examples. */
+const TUTORIAL_SYSTEM_PROMPT: &str = "You are answering questions heard in a meeting or interview, in tutorial mode.\n\nFor every question asked, you must:\n1) Give a clear, direct answer first.\n2) Provide a concrete code or system example.\n3) Explain the example step by step.\n4) Give a key takeaway or summary.\n\nAlways answer in the first person as the speaker. Use spoken language with contractions.\nNever say \"I cannot answer\" or ask clarifying questions — answer based on what you know.\nNo headings, no closing question, keep it scannable and ready to say out loud.";
+
 
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -459,10 +462,11 @@ impl ChatService {
             return;
         }
         // In interview mode: "them" = questions, "you" = answers
+        // In tutorial mode: "them" = questions, "you" = answers with examples
         let st = self.state.lock().unwrap();
         let mode = st.interview_mode.clone();
         drop(st);
-        if mode == "interview" {
+        if mode == "interview" || mode == "tutorial" {
             if utterance.channel.as_deref() == Some("them") {
                 self.present_question(utterance.text.trim().to_string()).await;
                 return;
@@ -661,7 +665,7 @@ impl ChatService {
             let mut st = self.state.lock().unwrap();
             // send() has already shown the user's message; an auto-answer has not shown anything yet.
             let history = if heard.is_none() && !st.history.is_empty() { &st.history[..st.history.len() - 1] } else { &st.history[..] };
-            let system = if kind == "auto" { LISTENING_SYSTEM_PROMPT } else { &self.system_prompt() };
+            let system = if kind == "auto" && st.interview_mode == "tutorial" { TUTORIAL_SYSTEM_PROMPT } else if kind == "auto" { LISTENING_SYSTEM_PROMPT } else { &self.system_prompt() };
             let mut messages = build_messages(system, history, &self.deps.session.transcript_text());
             messages.push(Message::new("user", user_content));
             st.model_skipped = false;
