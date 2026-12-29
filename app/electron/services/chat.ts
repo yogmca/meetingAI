@@ -221,6 +221,24 @@ export class ChatService extends EventEmitter {
     }
   }
 
+  /** Answer a tutorial question heard from "them" channel with examples. */
+  async answerTutorialQuestionFromText(text: string): Promise<void> {
+    if (this.interviewMode !== "tutorial") return
+    const question = { id: newId(), text, timestamp: Date.now(), channel: "them" }
+    this.currentQuestion = question
+    if (!this.interviewSession) {
+      this.interviewSession = { id: newId(), mode: "tutorial", questions: [], answers: [], validations: [], startedAt: Date.now() }
+    }
+    this.interviewSession.questions.push(question)
+    this.push({ role: "assistant", kind: "text", text: `Question: ${text}` })
+
+    const ask = `Answer this question with examples:\\n\\nQuestion: ${text}\\n\\n${TUTORIAL_SYSTEM_PROMPT}`
+    const message = await this.reply(ask, "text")
+    if (message) {
+      this.push({ role: "assistant", kind: "text", text: `Tutorial answer: ${message.text}` })
+    }
+  }
+
   /** `prompt`, when given, is what the model gets while chat shows `text` (quick actions). */
   async send(text: string, opts: { prompt?: string } = {}): Promise<void> {
     const trimmed = text.trim()
@@ -237,10 +255,13 @@ export class ChatService extends EventEmitter {
   async autoAnswer(utterance: Utterance): Promise<void> {
     if (this.deps.settings.get().autoAnswer === "off" || this.deps.canAutoAnswer?.() === false) return
     // In interview mode: "them" = questions, "you" = answers
-    // In tutorial mode: "them" = questions, "you" = answers with examples
+    // In tutorial mode: "them" = questions (app answers with examples), "you" = answers with examples
     if (this.interviewMode === "interview" || this.interviewMode === "tutorial") {
       if (utterance.channel === "them") {
         await this.presentQuestion(utterance.text.trim())
+        if (this.interviewMode === "tutorial") {
+          await this.answerTutorialQuestionFromText(utterance.text.trim())
+        }
         return
       }
       if (utterance.channel === "you") {

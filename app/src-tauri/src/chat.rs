@@ -462,13 +462,16 @@ impl ChatService {
             return;
         }
         // In interview mode: "them" = questions, "you" = answers
-        // In tutorial mode: "them" = questions, "you" = answers with examples
+        // In tutorial mode: "them" = questions (app answers with examples), "you" = answers with examples
         let st = self.state.lock().unwrap();
         let mode = st.interview_mode.clone();
         drop(st);
         if mode == "interview" || mode == "tutorial" {
             if utterance.channel.as_deref() == Some("them") {
                 self.present_question(utterance.text.trim().to_string()).await;
+                if mode == "tutorial" {
+                    self.answer_tutorial_question_from_text(utterance.text.trim().to_string()).await;
+                }
                 return;
             }
             if utterance.channel.as_deref() == Some("you") {
