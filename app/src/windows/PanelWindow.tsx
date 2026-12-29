@@ -152,32 +152,19 @@ export function PanelWindow() {
               <Levels levels={capture.levels} />
             ) : null}
             {settings && (
-              <>
-                <Button
-                  variant={interviewMode === "interview" ? "primary" : "ghost"}
-                  size="sm"
-                  onClick={() => {
-                    const next = interviewMode === "interview" ? "assistant" : "interview"
-                    void api.invoke("interview:switch-mode", next)
-                    setInterviewMode(next)
-                  }}
-                  className="h-6 px-2 text-[11px] font-medium"
-                >
-                  {interviewMode === "interview" ? "👤 Interview" : "🤖 Assistant"}
-                </Button>
-                <Button
-                  variant={interviewMode === "tutorial" ? "primary" : "ghost"}
-                  size="sm"
-                  onClick={() => {
-                    const next = interviewMode === "tutorial" ? "assistant" : "tutorial"
-                    void api.invoke("interview:switch-mode", next)
-                    setInterviewMode(next)
-                  }}
-                  className="h-6 px-2 text-[11px] font-medium"
-                >
-                  {interviewMode === "tutorial" ? "📚 Tutorial" : "📚 Tutorial"}
-                </Button>
-              </>
+              <Button
+                variant={interviewMode !== "assistant" ? "primary" : "ghost"}
+                size="sm"
+                onClick={() => {
+                  const current = interviewMode
+                  const next = current === "assistant" ? "interview" : current === "interview" ? "tutorial" : "assistant"
+                  void api.invoke("interview:switch-mode", next)
+                  setInterviewMode(next)
+                }}
+                className="h-6 px-2 text-[11px] font-medium"
+              >
+                {interviewMode === "interview" ? "👤 Interview" : interviewMode === "tutorial" ? "📚 Tutorial" : "🤖 Assistant"}
+              </Button>
             )}
             <Button variant="ghost" size="icon-sm" className="h-7 w-7" onClick={() => void api.invoke("windows:minimize", "chat")} title={t("Minimize")}>
               <Minus className="h-3 w-3" />
@@ -914,9 +901,9 @@ function SettingsTab({ settings, update, plan, autoAllowed }: {
           <Toggle
             size="sm"
             checked={settings.interviewMode !== "assistant"}
-            onChange={(on) => {
+            onChange={() => {
               const current = settings.interviewMode
-              const next = !on ? "assistant" : current === "interview" ? "tutorial" : current === "tutorial" ? "assistant" : "interview"
+              const next = current === "assistant" ? "interview" : current === "interview" ? "tutorial" : "assistant"
               void api.invoke("interview:switch-mode", next)
               void update({ interviewMode: next as any })
             }}
