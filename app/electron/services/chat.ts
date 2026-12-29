@@ -177,17 +177,29 @@ export class ChatService extends EventEmitter {
 
   /** Record an answer (from "you" channel). Called when speaker finishes an utterance. */
   async recordAnswer(text: string): Promise<void> {
-    if ((this.interviewMode !== "interview" && this.interviewMode !== "tutorial") || !this.currentQuestion) return
-    this.pendingAnswer = { id: newId(), questionId: this.currentQuestion.id, text, timestamp: Date.now(), channel: "you" }
-    if (this.interviewSession) {
-      this.interviewSession.answers.push(this.pendingAnswer)
-    }
-    this.push({ role: "user", kind: "auto", text: `Answer: ${text}` })
-    // In interview mode, validate the answer. In tutorial mode, answer with examples.
     if (this.interviewMode === "interview") {
+      if (!this.currentQuestion) return
+      this.pendingAnswer = { id: newId(), questionId: this.currentQuestion.id, text, timestamp: Date.now(), channel: "you" }
+      if (this.interviewSession) {
+        this.interviewSession.answers.push(this.pendingAnswer)
+      }
+      this.push({ role: "user", kind: "auto", text: `Answer: ${text}` })
       await this.validateAnswer(this.pendingAnswer.id)
-    } else if (this.interviewMode === "tutorial") {
-      await this.answerTutorialQuestion(this.pendingAnswer.id)
+      return
+    }
+    // Tutorial mode: treat any utterance as a question and answer with examples
+    if (this.interviewMode !== "tutorial") return
+    const question = { id: newId(), text, timestamp: Date.now(), channel: "you" }
+    this.currentQuestion = question
+    if (!this.interviewSession) {
+      this.interviewSession = { id: newId(), mode: "tutorial", questions: [], answers: [], validations: [], startedAt: Date.now() }
+    }
+    this.interviewSession.questions.push(question)
+    this.push({ role: "assistant", kind: "text", text: `Question: ${text}` })
+    const ask = `Answer this question with examples:\\n\\nQuestion: ${text}\\n\\n${TUTORIAL_SYSTEM_PROMPT}`
+    const message = await this.reply(ask, "auto", { heard: text })
+    if (message) {
+      this.push({ role: "assistant", kind: "text", text: `Tutorial answer: ${message.text}` })
     }
   }
 
