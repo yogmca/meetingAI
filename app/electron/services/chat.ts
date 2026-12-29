@@ -382,7 +382,8 @@ export class ChatService extends EventEmitter {
   private async reply(userContent: string, kind: "text" | "auto", opts: { heard?: string } = {}): Promise<ChatMessage | null> {
     // send() has already pushed the user's message; an auto-answer has not pushed anything yet.
     const history = opts.heard === undefined ? this.history.slice(0, -1) : this.history
-    const system = kind === "auto" && this.interviewMode === "tutorial" ? TUTORIAL_SYSTEM_PROMPT : kind === "auto" ? LISTENING_SYSTEM_PROMPT : this.systemPrompt()
+    // Always use the correct system prompt based on interview mode
+    const system = this.interviewMode === "tutorial" ? TUTORIAL_SYSTEM_PROMPT : this.systemPrompt()
     const messages = buildMessages({ system, history, transcript: this.deps.session.transcriptText() })
     messages.push({ role: "user", content: userContent })
 
