@@ -233,7 +233,7 @@ export class ChatService extends EventEmitter {
     this.push({ role: "assistant", kind: "text", text: `Question: ${text}` })
 
     const ask = `Answer this question with examples:\\n\\nQuestion: ${text}\\n\\n${TUTORIAL_SYSTEM_PROMPT}`
-    const message = await this.reply(ask, "text")
+    const message = await this.reply(ask, "auto", { heard: text })
     if (message) {
       this.push({ role: "assistant", kind: "text", text: `Tutorial answer: ${message.text}` })
     }
